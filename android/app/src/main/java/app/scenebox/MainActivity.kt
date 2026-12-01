@@ -284,7 +284,7 @@ private fun Root() {
             "快照保存/恢复" to "${summary.snapshots} 次",
             "导入/导出" to "${summary.transfer} 次",
         )
-        probe(prefs.getBoolean("try_root", false))
+        probe(true)
         refreshFiles()
     }
 
@@ -807,7 +807,7 @@ private fun Root() {
             }
         },
         onProbeRoot = { probe(true) },
-        onRefresh = { probe(lastTryRoot) },
+        onRefresh = { probe(true) },
         onOpenGuide = { showGuide = true },
         onOpenPlaza = {
             showPlaza = true

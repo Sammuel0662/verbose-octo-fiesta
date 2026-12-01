@@ -50,7 +50,11 @@ object CapabilityProbe {
         // 超时必须给足：KernelSU/Magisk 首次授权会弹窗，用户还要看清再点"允许"，
         // 6 秒根本不够，之前就是这里把已授权的用户判成了没授权。
         val suResult = if (tryRoot) SuShell.exec("id -u", 20L) else null
-        val root = suResult?.text() == "0"
+        // 有些 root 管理器在首次授权前返回空、或 uid 输出带额外内容，
+        // 所以后面还会用「能不能写」做二次判定，避免把已授权用户判成没 root。
+        val uidText = suResult?.text().orEmpty()
+        val rootByUid = uidText == "0" || uidText.contains("uid=0")
+        var root = rootByUid
         val granted = ShizukuBridge.granted()
         val channel: ShellChannel = when {
             root -> SuShell
@@ -115,6 +119,12 @@ object CapabilityProbe {
             ""
         }
         if (moduleRoot.isNotEmpty()) evidence += "检测到 root 管理器：$moduleRoot"
+
+        // 二次判定：uid 探测失败但确实能写 sysfs，说明 root 通道可用
+        if (!root && canWriteSysfs) {
+            root = true
+            evidence += "uid 探测未取到 0，但写入测试通过，按 root 处理"
+        }
 
         val tier = when {
             canWriteSysfs && canReadScene -> if (moduleRoot.isNotEmpty()) Tier.MODULE else Tier.ROOT
