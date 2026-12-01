@@ -266,6 +266,22 @@ private fun Root() {
     val autoApplyFirst = remember { activityIntent?.getBooleanExtra("apply_first", false) ?: false }
     var autoApplied by remember { mutableStateOf(false) }
 
+    // 回到前台时重新探测：用户在 Scene 里生成配置后不用手动点检测
+    val hostActivity = context as? androidx.activity.ComponentActivity
+    androidx.compose.runtime.DisposableEffect(hostActivity) {
+        if (hostActivity == null) {
+            onDispose { }
+        } else {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    scope.launch { probe(true) }
+                }
+            }
+            hostActivity.lifecycle.addObserver(observer)
+            onDispose { hostActivity.lifecycle.removeObserver(observer) }
+        }
+    }
+
     LaunchedEffect(Unit) {
         LocalStats.touch(context)
         crashSummary = withContext(Dispatchers.IO) {
@@ -853,6 +869,12 @@ private fun Root() {
             scope.launch {
                 withContext(Dispatchers.IO) { ActionLog.clear(context) }
                 logVersion++
+            }
+        },
+        onOpenScene = {
+            runCatching {
+                val intent = context.packageManager.getLaunchIntentForPackage("com.omarea.vtools")
+                if (intent != null) context.startActivity(intent)
             }
         },
         onOpenSchedule = { showSchedule = true },

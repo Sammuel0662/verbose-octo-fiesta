@@ -80,6 +80,7 @@ fun HomeScreen(
     logLines: List<String>,
     onRefreshLog: () -> Unit,
     onClearLog: () -> Unit,
+    onOpenScene: () -> Unit,
     onOpenSchedule: () -> Unit,
     sampling: Boolean,
     sampleCount: Int,
@@ -131,7 +132,17 @@ fun HomeScreen(
             StatusCard(cap)
 
             if (cap != null && cap.canWriteSysfs && !cap.canReadSceneConfig) {
-                Note("Scene 配置未生成：打开 Scene 应用一次（切个档位即可），再回来检测。导出/导入功能依赖它。")
+                Card(title = "Scene 配置缺失") {
+                    Text(
+                        "读不到 Scene 的 profile.json（Scene 重装或清数据后会消失）。" +
+                            "打开 Scene 切一次档位即可重新生成，回来后会自动重新检测。",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(onClick = onOpenScene, modifier = Modifier.fillMaxWidth()) {
+                        Text("打开 Scene 生成配置", fontSize = 13.sp)
+                    }
+                }
             }
 
             SnapshotCard(
