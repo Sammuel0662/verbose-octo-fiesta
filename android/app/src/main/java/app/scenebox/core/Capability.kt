@@ -138,6 +138,15 @@ object CapabilityProbe {
             else -> Tier.NONE
         }
 
+        // 把关键判定写进操作日志，方便用户反馈"为什么显示 T1"
+        runCatching {
+            ActionLog.append(
+                context,
+                "能力",
+                "通道=${channel.name} su=[${suResult?.text()?.take(12)}] root=$root 可写=$canWriteSysfs 可读Scene=$canReadScene 版本=T${tier.rank}",
+            )
+        }
+
         return Capability(
             tier = tier,
             channel = channel.name,
