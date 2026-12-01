@@ -1,6 +1,7 @@
 package app.scenebox.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import app.scenebox.core.Capability
 import app.scenebox.core.DeviceFingerprint
 import app.scenebox.core.Diagnostics
+import app.scenebox.core.SampleSession
 
 @Composable
 fun MonitorScreen(
@@ -36,9 +38,11 @@ fun MonitorScreen(
     liveStatus: String,
     onRefreshStatus: () -> Unit,
     sampling: Boolean,
-    sampleCount: Int,
-    sampleFps: List<Int>,
+    sampleDuration: Int,
+    sampleTicks: List<SampleSession.Tick>,
+    sampleStats: List<Pair<String, String>>,
     sampleSummary: String,
+    onDurationChange: (Int) -> Unit,
     onStartSample: () -> Unit,
     abBusy: Boolean,
     abMessage: String,
@@ -77,49 +81,71 @@ fun MonitorScreen(
             TextButton(onClick = onRefreshStatus) { Text("刷新一次", fontSize = 12.sp) }
         }
 
-        MonitorCard(title = "帧率 / 温度采样") {
-            if (sampleFps.size >= 2) {
+        MonitorCard(title = "详细采样") {
+            Text(
+                "每秒记录 fps、电池温度、CPU 温度、GPU 负载、大核频率；结束后给 P1/P5 低帧、jank 和降频次数。",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (sec in listOf(30, 60, 120)) {
+                    Text(
+                        "${sec}s",
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .clickable(enabled = !sampling) { onDurationChange(sec) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        color = if (sampleDuration == sec) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Button(
+                onClick = onStartSample,
+                enabled = !sampling,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    if (sampling) "采样中 ${sampleTicks.size}/$sampleDuration…" else "开始采样（${sampleDuration} 秒）",
+                    fontSize = 13.sp,
+                )
+            }
+
+            if (sampleTicks.size >= 2) {
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(90.dp),
+                        .height(120.dp),
                 ) {
-                    val maxFps = (sampleFps.maxOrNull() ?: 60).coerceAtLeast(30)
-                    val stepX = size.width / (sampleFps.size - 1)
-                    var prev: Offset? = null
-                    sampleFps.forEachIndexed { index, value ->
-                        val point = Offset(
-                            x = index * stepX,
-                            y = size.height - (value.toFloat() / maxFps) * size.height,
-                        )
-                        prev?.let {
-                            drawLine(
-                                color = Color(0xFF7CE38B),
-                                start = it,
-                                end = point,
-                                strokeWidth = 4f,
-                            )
+                    val maxFps = (sampleTicks.maxOf { it.fps }).coerceAtLeast(30)
+                    val maxTemp = 60f
+                    fun line(values: List<Float>, color: Color) {
+                        var prev: Offset? = null
+                        values.forEachIndexed { i, v ->
+                            val x = size.width * i / (values.size - 1).coerceAtLeast(1)
+                            val y = size.height - size.height * v
+                            val point = Offset(x, y)
+                            prev?.let { drawLine(color, it, point, strokeWidth = 3f) }
+                            prev = point
                         }
-                        prev = point
+                    }
+                    line(sampleTicks.map { it.fps.toFloat() / maxFps }, Color(0xFF7CE38B))
+                    line(sampleTicks.map { (it.cpuTemp / maxTemp).coerceIn(0f, 1f) }, Color(0xFFFF9800))
+                }
+                Text("绿=帧率 橙=CPU温度", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                for ((k, v) in sampleStats) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(k, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(v, fontSize = 11.sp)
                     }
                 }
-                Text(
-                    "峰值 ${sampleFps.maxOrNull() ?: 0} · 最低 ${sampleFps.minOrNull() ?: 0} · 均值 ${sampleFps.average().toInt()}",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                Text(
-                    "进游戏后点开始，采样 30 秒，出帧率曲线和温度",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Button(onClick = onStartSample, enabled = !sampling, modifier = Modifier.fillMaxWidth()) {
-                Text(if (sampling) "采样中 $sampleCount/30…" else "开始采样（30 秒）", fontSize = 13.sp)
             }
             if (sampleSummary.isNotBlank()) {
-                Text(sampleSummary, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(sampleSummary, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 

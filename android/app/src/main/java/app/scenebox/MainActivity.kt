@@ -37,6 +37,7 @@ import app.scenebox.core.CompatCheck
 import app.scenebox.core.CrashLog
 import app.scenebox.core.DiagPack
 import app.scenebox.core.LocalStats
+import app.scenebox.core.SampleSession
 import app.scenebox.core.UpdateChecker
 import app.scenebox.hud.HudService
 import app.scenebox.core.DeviceFingerprint
@@ -132,10 +133,10 @@ private fun Root() {
     var plazaApplying by remember { mutableStateOf(false) }
     var liveStatus by remember { mutableStateOf("") }
     var sampling by remember { mutableStateOf(false) }
-    var sampleCount by remember { mutableStateOf(0) }
-    var sampleFps by remember { mutableStateOf(listOf<Int>()) }
+    var sampleDuration by remember { mutableStateOf(30) }
+    var sampleTicks by remember { mutableStateOf(listOf<SampleSession.Tick>()) }
+    var sampleStats by remember { mutableStateOf(listOf<Pair<String, String>>()) }
     var sampleSummary by remember { mutableStateOf("") }
-    var sampleTemps by remember { mutableStateOf(listOf<Float>()) }
     var customText by remember { mutableStateOf("") }
     var customBusy by remember { mutableStateOf(false) }
     var customMessage by remember { mutableStateOf("") }
@@ -426,9 +427,10 @@ private fun Root() {
     }
 
     fun startSampling() {
+        val fpNow = fingerprint ?: return
         sampling = true
-        sampleCount = 0
-        sampleFps = emptyList()
+        sampleTicks = emptyList()
+        sampleStats = emptyList()
         sampleSummary = ""
         scope.launch {
             val pkg = withContext(Dispatchers.IO) { FpsSampler.foregroundPackage() }
@@ -437,72 +439,57 @@ private fun Root() {
                 sampleSummary = "读不到前台应用，无法采样"
                 return@launch
             }
-            val fpsList = mutableListOf<Int>()
-            val tempList = mutableListOf<Float>()
+            val ticks = mutableListOf<SampleSession.Tick>()
             var lastFrames = withContext(Dispatchers.IO) { FpsSampler.totalFrames(pkg) }
-            var lastAt = System.currentTimeMillis()
-            repeat(30) { index ->
+            repeat(sampleDuration) { i ->
                 kotlinx.coroutines.delay(1000)
-                val now = System.currentTimeMillis()
                 val frames = withContext(Dispatchers.IO) { FpsSampler.totalFrames(pkg) }
-                val temp = FpsSampler.temperature(context)
-                val fps = if (lastFrames >= 0 && frames >= lastFrames) {
-                    (frames - lastFrames).toInt()
-                } else 0
+                val fps = if (lastFrames >= 0 && frames >= lastFrames) (frames - lastFrames).toInt() else 0
                 lastFrames = frames
-                lastAt = now
-                fpsList += fps
-                tempList += temp
-                sampleFps = fpsList.toList()
-                sampleCount = index + 1
-            }
-            sampling = false
-            val valid = fpsList.filter { it in 1..240 }
-            val lowFps = withContext(Dispatchers.IO) { FpsSampler.onePercentLow(pkg) }
-            val stats = withContext(Dispatchers.IO) { FpsSampler.frameStats(pkg) }
-            val governor = withContext(Dispatchers.IO) {
-                SuShell.exec("cat /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null", 8L)
-                    .text().trim()
-            }
-            val maxFreqs = withContext(Dispatchers.IO) {
-                SuShell.exec(
-                    "for p in 0 2 5 7; do cat /sys/devices/system/cpu/cpufreq/policy\$p/scaling_max_freq 2>/dev/null; done",
-                    8L,
-                ).text().trim().lines().joinToString("/")
-            }
-            val record = SampleStore.Record(
-                id = "s" + System.currentTimeMillis(),
-                time = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US)
-                    .format(java.util.Date()),
-                pkg = pkg,
-                avgFps = if (valid.isEmpty()) 0 else valid.average().toInt(),
-                lowFps = lowFps,
-                jankPercent = stats?.jankPercent ?: 0f,
-                maxTemp = tempList.maxOrNull() ?: 0f,
-                minTemp = tempList.minOrNull() ?: 0f,
-                governor = governor,
-                maxFreqs = maxFreqs,
-            )
-            withContext(Dispatchers.IO) { SampleStore.save(context, record) }
-            val compare = withContext(Dispatchers.IO) { SampleStore.compareWithPrevious(context, record) }
-            sampleSummary = buildString {
-                append("前台 $pkg")
-                append("\n帧率 ")
-                append(
-                    if (valid.isEmpty()) "无有效样本（可能画面静止）"
-                    else "均值 ${record.avgFps} / 峰值 ${valid.maxOrNull()} / 最低 ${valid.minOrNull()} FPS"
+                val tick = SampleSession.Tick(
+                    sec = i + 1,
+                    fps = fps,
+                    batteryTemp = SampleSession.batteryTemp(context),
+                    cpuTemp = SampleSession.cpuTemp(),
+                    gpuLoad = SampleSession.gpuLoad(),
+                    bigFreqMhz = SampleSession.bigCoreMhz(fpNow),
                 )
-                if (lowFps > 0) append("\n1% low $lowFps FPS")
-                if (stats != null) {
-                    append("\njank ${stats.jankPercent}%  帧耗时 P50 ${stats.p50}ms / P90 ${stats.p90}ms")
-                }
-                if (tempList.isNotEmpty()) {
-                    append("\n温度 ${tempList.first()}℃ → ${tempList.last()}℃，最高 ${record.maxTemp}℃")
-                }
-                append("\n方案 governor=$governor 上限=$maxFreqs")
-                append("\n\n$compare")
+                ticks += tick
+                sampleTicks = ticks.toList()
             }
-            ActionLog.append(context, "采样", "$pkg 均值${record.avgFps} 1%low$lowFps 最高温${record.maxTemp}℃")
+            val stats = withContext(Dispatchers.IO) { FpsSampler.frameStats(pkg) }
+            val result = SampleSession.summarize(
+                pkg = pkg,
+                duration = sampleDuration,
+                ticks = ticks,
+                jank = stats?.jankPercent ?: 0f,
+                fp = fpNow,
+                refreshHz = DisplayControl.current(context),
+            )
+            sampleStats = listOf(
+                "均值 FPS" to "${result.avgFps}",
+                "最低 / 最高" to "${result.minFps} / ${result.maxFps}",
+                "P1 / P5 低帧" to "${result.p1Fps} / ${result.p5Fps}",
+                "jank" to String.format("%.2f%%", result.jankPercent),
+                "降频次数" to "${result.throttleCount}",
+                "CPU 温度" to String.format(
+                    "%.1f → %.1f ℃（峰值 %.1f）",
+                    ticks.firstOrNull()?.cpuTemp ?: 0f,
+                    ticks.lastOrNull()?.cpuTemp ?: 0f,
+                    ticks.maxOfOrNull { it.cpuTemp } ?: 0f,
+                ),
+                "电池温度" to String.format(
+                    "%.1f → %.1f ℃",
+                    ticks.firstOrNull()?.batteryTemp ?: 0f,
+                    ticks.lastOrNull()?.batteryTemp ?: 0f,
+                ),
+                "GPU 负载峰值" to "${ticks.maxOfOrNull { it.gpuLoad } ?: 0}%",
+                "面板刷新率" to "${result.refreshHz}Hz",
+                "方案" to "${result.governor} · ${result.maxFreqs}",
+            )
+            sampling = false
+            sampleSummary = "前台 ${pkg.substringAfterLast('.')} · ${sampleDuration}s · 数据来自 gfxinfo 帧统计"
+            ActionLog.append(context, "采样", "$pkg 均值${result.avgFps} P1低帧${result.p1Fps} 降频${result.throttleCount}")
             logVersion++
         }
     }
@@ -1005,9 +992,11 @@ private fun Root() {
                     }
                 },
                 sampling = sampling,
-                sampleCount = sampleCount,
-                sampleFps = sampleFps,
+                sampleDuration = sampleDuration,
+                sampleTicks = sampleTicks,
+                sampleStats = sampleStats,
                 sampleSummary = sampleSummary,
+                onDurationChange = { sampleDuration = it },
                 onStartSample = { startSampling() },
                 abBusy = abBusy,
                 abMessage = reportMessage,
