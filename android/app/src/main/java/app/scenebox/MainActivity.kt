@@ -300,7 +300,8 @@ private fun Root() {
     }
 
     LaunchedEffect(autoDiag, capability, fingerprint) {
-        if (autoDiag && !autoApplied && capability?.canWriteSysfs == true) {
+        // 诊断不该依赖 root：capability 一就绪就允许导出
+        if (autoDiag && !autoApplied && capability != null) {
             autoApplied = true
             val file = withContext(Dispatchers.IO) {
                 DiagPack.build(context, fingerprint, CompatCheck.run(fingerprint), listOf("app" to "0.4.5"))
