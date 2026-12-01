@@ -22,6 +22,7 @@ object SampleSession {
         val batteryTemp: Float,
         val cpuTemp: Float,
         val gpuLoad: Int,
+        val gpuMhz: Int,
         val bigFreqMhz: Int,
     )
 
@@ -57,6 +58,11 @@ object SampleSession {
     fun gpuLoad(): Int = runCatching {
         File("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage")
             .readText().trim().filter { it.isDigit() }.toIntOrNull() ?: 0
+    }.getOrDefault(0)
+
+    /** 有些内核没有 gpu_busy_percentage，但有 clock_mhz，用它当 GPU 活跃度参考 */
+    fun gpuMhz(): Int = runCatching {
+        File("/sys/class/kgsl/kgsl-3d0/clock_mhz").readText().trim().toIntOrNull() ?: 0
     }.getOrDefault(0)
 
     fun bigCoreMhz(fp: DeviceFingerprint): Int = runCatching {

@@ -452,6 +452,7 @@ private fun Root() {
                     batteryTemp = SampleSession.batteryTemp(context),
                     cpuTemp = SampleSession.cpuTemp(),
                     gpuLoad = SampleSession.gpuLoad(),
+                    gpuMhz = SampleSession.gpuMhz(),
                     bigFreqMhz = SampleSession.bigCoreMhz(fpNow),
                 )
                 ticks += tick
@@ -483,6 +484,7 @@ private fun Root() {
                     ticks.firstOrNull()?.batteryTemp ?: 0f,
                     ticks.lastOrNull()?.batteryTemp ?: 0f,
                 ),
+                "GPU 频率峰值" to "${ticks.maxOfOrNull { it.gpuMhz } ?: 0}MHz",
                 "GPU 负载峰值" to "${ticks.maxOfOrNull { it.gpuLoad } ?: 0}%",
                 "面板刷新率" to "${result.refreshHz}Hz",
                 "方案" to "${result.governor} · ${result.maxFreqs}",
