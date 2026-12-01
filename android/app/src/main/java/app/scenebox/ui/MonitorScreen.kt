@@ -43,6 +43,9 @@ fun MonitorScreen(
     sampleStats: List<Pair<String, String>>,
     sampleSummary: String,
     onDurationChange: (Int) -> Unit,
+    samplingPaused: Boolean,
+    onTogglePause: () -> Unit,
+    onCancelSample: () -> Unit,
     onStartSample: () -> Unit,
     abBusy: Boolean,
     abMessage: String,
@@ -100,39 +103,97 @@ fun MonitorScreen(
                     )
                 }
             }
-            Button(
-                onClick = onStartSample,
-                enabled = !sampling,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            if (!sampling) {
+                Button(onClick = onStartSample, modifier = Modifier.fillMaxWidth()) {
+                    Text("开始采样（${sampleDuration} 秒）", fontSize = 13.sp)
+                }
+            } else {
                 Text(
-                    if (sampling) "采样中 ${sampleTicks.size}/$sampleDuration…" else "开始采样（${sampleDuration} 秒）",
-                    fontSize = 13.sp,
+                    "采样中 ${sampleTicks.size}/$sampleDuration" + if (samplingPaused) "（已暂停）" else "…",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.primary,
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onTogglePause,
+                        modifier = Modifier.weight(1f),
+                    ) { Text(if (samplingPaused) "继续" else "暂停", fontSize = 12.sp) }
+                    Button(
+                        onClick = onCancelSample,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("取消", fontSize = 12.sp) }
+                }
             }
 
             if (sampleTicks.size >= 2) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(120.dp),
-                ) {
-                    val maxFps = (sampleTicks.maxOf { it.fps }).coerceAtLeast(30)
-                    val maxTemp = 60f
-                    fun line(values: List<Float>, color: Color) {
-                        var prev: Offset? = null
-                        values.forEachIndexed { i, v ->
-                            val x = size.width * i / (values.size - 1).coerceAtLeast(1)
-                            val y = size.height - size.height * v
-                            val point = Offset(x, y)
-                            prev?.let { drawLine(color, it, point, strokeWidth = 3f) }
-                            prev = point
+                val maxFps = (sampleTicks.maxOf { it.fps }).coerceAtLeast(30)
+                val minTemp = sampleTicks.minOf { it.cpuTemp }.coerceAtLeast(20f)
+                val maxTemp = sampleTicks.maxOf { it.cpuTemp }.coerceAtLeast(minTemp + 5f)
+
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.height(120.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("$maxFps", fontSize = 8.sp, color = Color(0xFF7CE38B))
+                        Text("${maxFps / 2}", fontSize = 8.sp, color = Color(0xFF7CE38B))
+                        Text("0", fontSize = 8.sp, color = Color(0xFF7CE38B))
+                    }
+                    Canvas(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(120.dp)
+                            .padding(horizontal = 4.dp),
+                    ) {
+                        // 网格：4 条横线
+                        for (g in 0..4) {
+                            val y = size.height * g / 4f
+                            drawLine(
+                                Color(0x22FFFFFF),
+                                Offset(0f, y),
+                                Offset(size.width, y),
+                                strokeWidth = 1f,
+                            )
+                        }
+                        fun line(values: List<Float>, color: Color, width: Float) {
+                            var prev: Offset? = null
+                            values.forEachIndexed { i, v ->
+                                val x = size.width * i / (values.size - 1).coerceAtLeast(1)
+                                val y = size.height - size.height * v.coerceIn(0f, 1f)
+                                val point = Offset(x, y)
+                                prev?.let { drawLine(color, it, point, strokeWidth = width) }
+                                prev = point
+                            }
+                        }
+                        line(sampleTicks.map { it.fps.toFloat() / maxFps }, Color(0xFF7CE38B), 3.5f)
+                        line(
+                            sampleTicks.map { (it.cpuTemp - minTemp) / (maxTemp - minTemp) },
+                            Color(0xFFFF9800),
+                            3f,
+                        )
+                        // 极值点
+                        val maxIdx = sampleTicks.indices.maxByOrNull { sampleTicks[it].fps } ?: 0
+                        val minIdx = sampleTicks.indices.minByOrNull { sampleTicks[it].fps } ?: 0
+                        listOf(maxIdx, minIdx).forEach { idx ->
+                            val x = size.width * idx / (sampleTicks.size - 1).coerceAtLeast(1)
+                            val y = size.height - size.height * (sampleTicks[idx].fps.toFloat() / maxFps)
+                            drawCircle(Color.White, radius = 3f, center = Offset(x, y))
                         }
                     }
-                    line(sampleTicks.map { it.fps.toFloat() / maxFps }, Color(0xFF7CE38B))
-                    line(sampleTicks.map { (it.cpuTemp / maxTemp).coerceIn(0f, 1f) }, Color(0xFFFF9800))
+                    Column(
+                        modifier = Modifier.height(120.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("${String.format("%.0f", maxTemp)}℃", fontSize = 8.sp, color = Color(0xFFFF9800))
+                        Text("${String.format("%.0f", (maxTemp + minTemp) / 2)}℃", fontSize = 8.sp, color = Color(0xFFFF9800))
+                        Text("${String.format("%.0f", minTemp)}℃", fontSize = 8.sp, color = Color(0xFFFF9800))
+                    }
                 }
-                Text("绿=帧率 橙=CPU温度", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "左轴 FPS（绿）· 右轴 CPU 温度（橙）· 白点为最高/最低帧",
+                    fontSize = 9.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
 
                 for ((k, v) in sampleStats) {
                     Row(

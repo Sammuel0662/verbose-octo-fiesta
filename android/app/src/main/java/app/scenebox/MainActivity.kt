@@ -134,6 +134,8 @@ private fun Root() {
     var plazaApplying by remember { mutableStateOf(false) }
     var liveStatus by remember { mutableStateOf("") }
     var sampling by remember { mutableStateOf(false) }
+    var samplingPaused by remember { mutableStateOf(false) }
+    var samplingCancelled by remember { mutableStateOf(false) }
     var sampleDuration by remember { mutableStateOf(30) }
     var sampleTicks by remember { mutableStateOf(listOf<SampleSession.Tick>()) }
     var sampleStats by remember { mutableStateOf(listOf<Pair<String, String>>()) }
@@ -403,6 +405,15 @@ private fun Root() {
             }
             val valid = fpsList.filter { it in 1..240 }
             val low = withContext(Dispatchers.IO) { FpsSampler.onePercentLow(pkg) }
+            if (samplingCancelled || ticks.size < 2) {
+                sampling = false
+                samplingPaused = false
+                SamplingOverlay.hide()
+                sampleTicks = ticks.toList()
+                sampleSummary = if (samplingCancelled) "已取消采样（未生成统计）" else "采样过短，没有统计"
+                samplingCancelled = false
+                return@launch
+            }
             val stats = withContext(Dispatchers.IO) { FpsSampler.frameStats(pkg) }
             val governor = withContext(Dispatchers.IO) {
                 SuShell.exec("cat /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null", 8L).text().trim()
@@ -434,6 +445,8 @@ private fun Root() {
     fun startSampling() {
         val fpNow = fingerprint ?: return
         sampling = true
+        samplingPaused = false
+        samplingCancelled = false
         sampleTicks = emptyList()
         sampleStats = emptyList()
         sampleSummary = ""
@@ -447,8 +460,13 @@ private fun Root() {
             val overlayOn = withContext(Dispatchers.Main) { SamplingOverlay.show(context) }
             val ticks = mutableListOf<SampleSession.Tick>()
             var lastFrames = withContext(Dispatchers.IO) { FpsSampler.totalFrames(pkg) }
-            repeat(sampleDuration) { i ->
+            var collected = 0
+            while (collected < sampleDuration) {
                 kotlinx.coroutines.delay(1000)
+                if (samplingCancelled) break
+                if (samplingPaused) continue
+                collected++
+                val i = collected - 1
                 val frames = withContext(Dispatchers.IO) { FpsSampler.totalFrames(pkg) }
                 val fps = if (lastFrames >= 0 && frames >= lastFrames) (frames - lastFrames).toInt() else 0
                 lastFrames = frames
@@ -468,6 +486,15 @@ private fun Root() {
                         "FPS $fps · ${String.format("%.1f", tick.cpuTemp)}℃ · ${i + 1}/${sampleDuration}s",
                     )
                 }
+            }
+            if (samplingCancelled || ticks.size < 2) {
+                sampling = false
+                samplingPaused = false
+                SamplingOverlay.hide()
+                sampleTicks = ticks.toList()
+                sampleSummary = if (samplingCancelled) "已取消采样（未生成统计）" else "采样过短，没有统计"
+                samplingCancelled = false
+                return@launch
             }
             val stats = withContext(Dispatchers.IO) { FpsSampler.frameStats(pkg) }
             val result = SampleSession.summarize(
@@ -501,6 +528,7 @@ private fun Root() {
                 "方案" to "${result.governor} · ${result.maxFreqs}",
             )
             sampling = false
+            samplingPaused = false
             SamplingOverlay.hide()
             sampleSummary = "前台 ${pkg.substringAfterLast('.')} · ${sampleDuration}s · 数据来自 gfxinfo 帧统计"
             ActionLog.append(context, "采样", "$pkg 均值${result.avgFps} P1低帧${result.p1Fps} 降频${result.throttleCount}")
@@ -1011,6 +1039,15 @@ private fun Root() {
                 sampleStats = sampleStats,
                 sampleSummary = sampleSummary,
                 onDurationChange = { sampleDuration = it },
+                samplingPaused = samplingPaused,
+                onTogglePause = {
+                    samplingPaused = !samplingPaused
+                    SamplingOverlay.update(if (samplingPaused) "已暂停" else "继续采样…")
+                },
+                onCancelSample = {
+                    samplingCancelled = true
+                    samplingPaused = false
+                },
                 onStartSample = { startSampling() },
                 abBusy = abBusy,
                 abMessage = reportMessage,
