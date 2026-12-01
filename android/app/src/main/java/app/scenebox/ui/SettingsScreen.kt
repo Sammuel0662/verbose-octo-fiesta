@@ -50,6 +50,12 @@ fun SettingsScreen(
     onToggleGame: (Boolean) -> Unit,
     onAddRule: (String, String) -> Unit,
     onOpenApps: () -> Unit,
+    compatItems: List<app.scenebox.core.CompatCheck.Item>,
+    compatBusy: Boolean,
+    onRunCompat: () -> Unit,
+    packMessage: String,
+    onExportPack: () -> Unit,
+    crashSummary: String,
     hudOn: Boolean,
     hudMessage: String,
     onToggleHud: () -> Unit,
@@ -187,6 +193,57 @@ fun SettingsScreen(
             )
             Button(onClick = onOpenApps, modifier = Modifier.fillMaxWidth()) {
                 Text("打开应用列表", fontSize = 13.sp)
+            }
+        }
+
+        SectionCard(title = "诊断与兼容") {
+            Text(
+                "兼容检查会逐项确认节点是否存在、是否可写；诊断包会打包机型、节点快照、日志和崩溃记录，方便反馈。",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                onClick = onRunCompat,
+                enabled = !compatBusy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (compatBusy) "检查中…" else "运行兼容检查", fontSize = 13.sp) }
+
+            if (compatItems.isNotEmpty()) {
+                for (item in compatItems) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            if (item.ok) "✓" else "✗",
+                            fontSize = 11.sp,
+                            color = if (item.ok) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.error,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.name, fontSize = 11.sp)
+                            Text(
+                                item.detail,
+                                fontSize = 9.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Button(onClick = onExportPack, modifier = Modifier.fillMaxWidth()) {
+                Text("导出诊断包", fontSize = 13.sp)
+            }
+            if (packMessage.isNotBlank()) {
+                Text(packMessage, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (crashSummary.isNotBlank()) {
+                Text(
+                    "最近崩溃：$crashSummary",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
 

@@ -33,6 +33,9 @@ import app.scenebox.core.AutoSwitch
 import app.scenebox.core.RecipeStore
 import app.scenebox.core.ReportExporter
 import app.scenebox.core.SampleStore
+import app.scenebox.core.CompatCheck
+import app.scenebox.core.CrashLog
+import app.scenebox.core.DiagPack
 import app.scenebox.core.LocalStats
 import app.scenebox.hud.HudService
 import app.scenebox.core.DeviceFingerprint
@@ -168,6 +171,10 @@ private fun Root() {
     var reportMessage by remember { mutableStateOf("") }
     var abBusy by remember { mutableStateOf(false) }
     var localStats by remember { mutableStateOf(listOf<Pair<String, String>>()) }
+    var compatItems by remember { mutableStateOf(listOf<CompatCheck.Item>()) }
+    var compatBusy by remember { mutableStateOf(false) }
+    var packMessage by remember { mutableStateOf("") }
+    var crashSummary by remember { mutableStateOf("") }
     var noticeAccepted by remember { mutableStateOf(false) }
 
     fun probe(tryRoot: Boolean) {
@@ -255,11 +262,18 @@ private fun Root() {
     val autoImport = remember { activityIntent?.getBooleanExtra("import_now", false) ?: false }
     val autoSystemReset = remember { activityIntent?.getBooleanExtra("system_reset", false) ?: false }
     val autoCustom = remember { activityIntent?.getStringExtra("custom_patch") }
+    val autoDiag = remember { activityIntent?.getBooleanExtra("export_diag", false) ?: false }
     val autoApplyFirst = remember { activityIntent?.getBooleanExtra("apply_first", false) ?: false }
     var autoApplied by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         LocalStats.touch(context)
+        crashSummary = withContext(Dispatchers.IO) {
+            CrashLog.latest(context)?.let { f ->
+                f.name + " · " + f.readLines().firstOrNull { it.contains("Exception") || it.contains("Error") }
+                    ?.take(60).orEmpty()
+            } ?: ""
+        }
         val summary = LocalStats.summary(context)
         localStats = listOf(
             "使用天数" to "${summary.activeDays} 天",
@@ -282,6 +296,17 @@ private fun Root() {
             customBusy = true
             customMessage = withContext(Dispatchers.IO) { deployCustomPatch(autoCustom, fingerprint) }
             customBusy = false
+        }
+    }
+
+    LaunchedEffect(autoDiag, capability, fingerprint) {
+        if (autoDiag && !autoApplied && capability?.canWriteSysfs == true) {
+            autoApplied = true
+            val file = withContext(Dispatchers.IO) {
+                DiagPack.build(context, fingerprint, CompatCheck.run(fingerprint), listOf("app" to "0.4.5"))
+            }
+            ActionLog.append(context, "诊断", if (file != null) "已生成 ${file.name}" else "打包失败")
+            logVersion++
         }
     }
 
@@ -1003,6 +1028,51 @@ private fun Root() {
                         appsLoading = false
                     }
                 },
+                compatItems = compatItems,
+                compatBusy = compatBusy,
+                onRunCompat = {
+                    compatBusy = true
+                    scope.launch {
+                        val fpNow = fingerprint
+                        compatItems = withContext(Dispatchers.IO) { CompatCheck.run(fpNow) }
+                        compatBusy = false
+                        ActionLog.append(context, "兼容", "检查 ${compatItems.count { it.ok }}/${compatItems.size} 通过")
+                        logVersion++
+                    }
+                },
+                packMessage = packMessage,
+                onExportPack = {
+                    scope.launch {
+                        packMessage = "正在打包…"
+                        val file = withContext(Dispatchers.IO) {
+                            DiagPack.build(
+                                context,
+                                fingerprint,
+                                compatItems,
+                                listOf("app" to "0.4.5"),
+                            )
+                        }
+                        if (file == null) {
+                            packMessage = "打包失败"
+                        } else {
+                            packMessage = "已生成：${file.name}"
+                            runCatching {
+                                val uri = androidx.core.content.FileProvider.getUriForFile(
+                                    context, context.packageName + ".fileprovider", file,
+                                )
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/zip"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(share, "分享诊断包"))
+                            }
+                            ActionLog.append(context, "诊断", file.name)
+                            logVersion++
+                        }
+                    }
+                },
+                crashSummary = crashSummary,
                 hudOn = hudOn,
                 hudMessage = hudMessage,
                 onToggleHud = {
