@@ -405,15 +405,6 @@ private fun Root() {
             }
             val valid = fpsList.filter { it in 1..240 }
             val low = withContext(Dispatchers.IO) { FpsSampler.onePercentLow(pkg) }
-            if (samplingCancelled || ticks.size < 2) {
-                sampling = false
-                samplingPaused = false
-                SamplingOverlay.hide()
-                sampleTicks = ticks.toList()
-                sampleSummary = if (samplingCancelled) "已取消采样（未生成统计）" else "采样过短，没有统计"
-                samplingCancelled = false
-                return@launch
-            }
             val stats = withContext(Dispatchers.IO) { FpsSampler.frameStats(pkg) }
             val governor = withContext(Dispatchers.IO) {
                 SuShell.exec("cat /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null", 8L).text().trim()
@@ -486,6 +477,15 @@ private fun Root() {
                         "FPS $fps · ${String.format("%.1f", tick.cpuTemp)}℃ · ${i + 1}/${sampleDuration}s",
                     )
                 }
+            }
+            if (samplingCancelled || ticks.size < 2) {
+                sampling = false
+                samplingPaused = false
+                SamplingOverlay.hide()
+                sampleTicks = ticks.toList()
+                sampleSummary = if (samplingCancelled) "已取消采样（未生成统计）" else "采样过短，没有统计"
+                samplingCancelled = false
+                return@launch
             }
             if (samplingCancelled || ticks.size < 2) {
                 sampling = false
