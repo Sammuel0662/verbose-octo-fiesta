@@ -453,6 +453,7 @@ private fun Root() {
             var lastFrames = withContext(Dispatchers.IO) { FpsSampler.totalFrames(curPkg) }
             var collected = 0
             var skipped = 0
+            var loops = 0
             // 兜底：等待用户切到游戏的时限（正常 3 秒内就切了）
             val deadline = System.currentTimeMillis() + (sampleDuration * 3L + 30L) * 1000L
             var timedOut = false
@@ -465,7 +466,9 @@ private fun Root() {
                 if (samplingPaused) continue
 
                 // 每 2 秒重新确认前台：用户点完开始就切到游戏了，不能一直采自己
-                if (collected % 2 == 1) {
+                // 注意用独立循环计数：collected 在"自己界面"时不增长，用它判断会死锁
+                loops++
+                if (loops % 2 == 1) {
                     val fg = withContext(Dispatchers.IO) { FpsSampler.foregroundPackage() }
                     if (!fg.isNullOrBlank() && fg != curPkg) {
                         curPkg = fg
