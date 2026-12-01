@@ -451,24 +451,18 @@ private fun Root() {
             val overlayOn = withContext(Dispatchers.Main) { SamplingOverlay.show(context) }
             val ticks = mutableListOf<SampleSession.Tick>()
             var lastFrames = withContext(Dispatchers.IO) { FpsSampler.totalFrames(curPkg) }
-            var collected = 0
-            var skipped = 0
-            var loops = 0
-            // 兜底：等待用户切到游戏的时限（正常 3 秒内就切了）
-            val deadline = System.currentTimeMillis() + (sampleDuration * 3L + 30L) * 1000L
-            var timedOut = false
             val sampledPkgs = mutableMapOf<String, Int>()
             val selfPkg = context.packageName
+            var selfTicks = 0
 
-            while (collected < sampleDuration) {
+            // 按墙上时钟跑满时长：点开始就立刻计时，不强求先切到游戏
+            for (sec in 1..sampleDuration) {
                 kotlinx.coroutines.delay(1000)
                 if (samplingCancelled) break
                 if (samplingPaused) continue
 
-                // 每 2 秒重新确认前台：用户点完开始就切到游戏了，不能一直采自己
-                // 注意用独立循环计数：collected 在"自己界面"时不增长，用它判断会死锁
-                loops++
-                if (loops % 2 == 1) {
+                // 每 2 秒跟随前台变化；切换应用时重置帧计数基线
+                if (sec % 2 == 0) {
                     val fg = withContext(Dispatchers.IO) { FpsSampler.foregroundPackage() }
                     if (!fg.isNullOrBlank() && fg != curPkg) {
                         curPkg = fg
@@ -476,27 +470,22 @@ private fun Root() {
                     }
                 }
 
-                // 采到自己 = 用户还没切走，这一秒不算数
-                if (curPkg == selfPkg || curPkg.isNullOrBlank()) {
-                    skipped++
-                    if (System.currentTimeMillis() > deadline) {
-                        timedOut = true
-                        break
-                    }
-                    if (overlayOn) {
-                        SamplingOverlay.update("等待切到游戏…已等 ${skipped}s / 点 App 内「取消」可退出")
-                    }
-                    continue
-                }
-
-                collected++
-                val i = collected - 1
                 val targetPkg = curPkg ?: selfPkg
                 val frames = withContext(Dispatchers.IO) { FpsSampler.totalFrames(targetPkg) }
                 val fps = if (lastFrames >= 0 && frames >= lastFrames) (frames - lastFrames).toInt() else 0
                 lastFrames = frames
+
+                // 还在我们自己的界面：这一秒不进入统计，但时间照走
+                if (targetPkg == selfPkg) {
+                    selfTicks++
+                    if (overlayOn) {
+                        SamplingOverlay.update("切到游戏效果更好 · $sec/$sampleDuration")
+                    }
+                    continue
+                }
+
                 val tick = SampleSession.Tick(
-                    sec = i + 1,
+                    sec = sec,
                     fps = fps,
                     batteryTemp = SampleSession.batteryTemp(context),
                     cpuTemp = SampleSession.cpuTemp(),
@@ -509,22 +498,13 @@ private fun Root() {
                 sampleTicks = ticks.toList()
                 if (overlayOn) {
                     SamplingOverlay.update(
-                        "FPS $fps · ${String.format("%.1f", tick.cpuTemp)}℃ · ${i + 1}/$sampleDuration",
+                        "FPS $fps · ${String.format("%.1f", tick.cpuTemp)}℃ · $sec/$sampleDuration",
                     )
                 }
             }
+
             val pkg: String = sampledPkgs.maxByOrNull { it.value }?.key ?: curPkg ?: "unknown"
 
-            if (timedOut) {
-                sampling = false
-                samplingPaused = false
-                SamplingOverlay.hide()
-                sampleTicks = emptyList()
-                sampleStats = emptyList()
-                sampleSummary = "⏱ 超时：等了 ${skipped}s 没有检测到游戏在前台。" +
-                    "请先切到游戏，再回 App 点开始采样，或直接从悬浮窗开始。"
-                return@launch
-            }
             if (samplingCancelled || ticks.size < 2) {
                 sampling = false
                 samplingPaused = false
@@ -564,7 +544,7 @@ private fun Root() {
                 "GPU 负载峰值" to "${ticks.maxOfOrNull { it.gpuLoad } ?: 0}%",
                 "面板刷新率" to "${result.refreshHz}Hz",
                 "采样对象" to pkg,
-                "跳过的秒数" to "${skipped}s（当时在我们自己界面）",
+                "在我们界面的秒数" to "${selfTicks}s（不计入统计）",
                 "方案" to "${result.governor} · ${result.maxFreqs}",
             )
             sampling = false
@@ -573,7 +553,7 @@ private fun Root() {
             sampleSummary = if (result.avgFps == 0) {
                 "⚠ 该应用没有上报帧数据（很多游戏用 SurfaceView 渲染，gfxinfo 采不到），帧率指标不可信，温度/频率仍然有效。"
             } else {
-                "前台 ${pkg.substringAfterLast('.')} · ${sampleDuration}s · 跳过 ${skipped}s · 数据来自 gfxinfo 帧统计"
+                "前台 ${pkg.substringAfterLast('.')} · ${sampleDuration}s · 在我们界面 ${selfTicks}s · 数据来自 gfxinfo 帧统计"
             }
             ActionLog.append(context, "采样", "$pkg 均值${result.avgFps} P1低帧${result.p1Fps} 降频${result.throttleCount}")
             logVersion++
