@@ -453,6 +453,9 @@ private fun Root() {
             var lastFrames = withContext(Dispatchers.IO) { FpsSampler.totalFrames(curPkg) }
             var collected = 0
             var skipped = 0
+            // 兜底：等待用户切到游戏的时限（正常 3 秒内就切了）
+            val deadline = System.currentTimeMillis() + (sampleDuration * 3L + 30L) * 1000L
+            var timedOut = false
             val sampledPkgs = mutableMapOf<String, Int>()
             val selfPkg = context.packageName
 
@@ -471,9 +474,15 @@ private fun Root() {
                 }
 
                 // 采到自己 = 用户还没切走，这一秒不算数
-                if (curPkg == selfPkg) {
+                if (curPkg == selfPkg || curPkg.isNullOrBlank()) {
                     skipped++
-                    if (overlayOn) SamplingOverlay.update("切到游戏再采样…（跳过 $skipped）")
+                    if (System.currentTimeMillis() > deadline) {
+                        timedOut = true
+                        break
+                    }
+                    if (overlayOn) {
+                        SamplingOverlay.update("等待切到游戏…已等 ${skipped}s / 点 App 内「取消」可退出")
+                    }
                     continue
                 }
 
@@ -503,6 +512,16 @@ private fun Root() {
             }
             val pkg: String = sampledPkgs.maxByOrNull { it.value }?.key ?: curPkg ?: "unknown"
 
+            if (timedOut) {
+                sampling = false
+                samplingPaused = false
+                SamplingOverlay.hide()
+                sampleTicks = emptyList()
+                sampleStats = emptyList()
+                sampleSummary = "⏱ 超时：等了 ${skipped}s 没有检测到游戏在前台。" +
+                    "请先切到游戏，再回 App 点开始采样，或直接从悬浮窗开始。"
+                return@launch
+            }
             if (samplingCancelled || ticks.size < 2) {
                 sampling = false
                 samplingPaused = false
