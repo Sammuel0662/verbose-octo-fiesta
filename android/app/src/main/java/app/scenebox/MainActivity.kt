@@ -37,6 +37,7 @@ import app.scenebox.core.CompatCheck
 import app.scenebox.core.CrashLog
 import app.scenebox.core.DiagPack
 import app.scenebox.core.LocalStats
+import app.scenebox.core.UpdateChecker
 import app.scenebox.hud.HudService
 import app.scenebox.core.DeviceFingerprint
 import app.scenebox.core.ShizukuBridge
@@ -64,6 +65,7 @@ import app.scenebox.ui.MonitorScreen
 import app.scenebox.ui.ReportScreen
 import app.scenebox.ui.AppsScreen
 import app.scenebox.ui.NodeScreen
+import app.scenebox.ui.OnboardingDialog
 import app.scenebox.ui.ScheduleEditorScreen
 import app.scenebox.ui.SettingsScreen
 import app.scenebox.ui.PlazaScreen
@@ -175,6 +177,10 @@ private fun Root() {
     var compatBusy by remember { mutableStateOf(false) }
     var packMessage by remember { mutableStateOf("") }
     var crashSummary by remember { mutableStateOf("") }
+    var updateMessage by remember { mutableStateOf("") }
+    var showOnboarding by remember {
+        mutableStateOf(!prefs.getBoolean("onboarded", false))
+    }
     var noticeAccepted by remember { mutableStateOf(false) }
 
     fun probe(tryRoot: Boolean) {
@@ -599,6 +605,13 @@ private fun Root() {
         StartupNoticeDialog(onAccept = { noticeAccepted = true })
     }
 
+    if (noticeAccepted && showOnboarding) {
+        OnboardingDialog(onFinish = {
+            showOnboarding = false
+            prefs.edit().putBoolean("onboarded", true).apply()
+        })
+    }
+
     if (showGuide) {
         GuideScreen(onBack = { showGuide = false })
         return
@@ -770,6 +783,25 @@ private fun Root() {
                     ActionLog.append(context, "广场", "${item.name} → ${message.take(50)}")
                     logVersion++
                 }
+            },
+            onCopyPatch = { item ->
+                val text = item.patch.joinToString("\n") { (k, v) ->
+                    when {
+                        k == "governor" -> "governor $v"
+                        k == "limits" -> if (v == "off") "关限制器" else "开限制器"
+                        k == "sched_boost" -> "boost $v"
+                        k.startsWith("cpu_max_pct_p") ->
+                            "上限 p" + k.removePrefix("cpu_max_pct_p") + " ${v}%"
+                        k.startsWith("cpu_min_pct_p") ->
+                            "下限 p" + k.removePrefix("cpu_min_pct_p") + " ${v}%"
+                        else -> "$k=$v"
+                    }
+                }
+                val full = "${item.name}\n" + text
+                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("SceneBox", full))
+                plazaMessage = "✅ 参数已复制，可直接贴到群里"
             },
             onDownload = { item ->
                 plazaMessage = "正在下载 ${item.name}…"
@@ -1100,6 +1132,30 @@ private fun Root() {
                     }
                 },
                 crashSummary = crashSummary,
+                currentVersion = UpdateChecker.currentVersion(context),
+                updateMessage = updateMessage,
+                onCheckUpdate = {
+                    updateMessage = "检查中…"
+                    scope.launch {
+                        val info = withContext(Dispatchers.IO) { UpdateChecker.check() }
+                        updateMessage = when {
+                            info == null -> "检查失败：网络不通或仓库没有 Release"
+                            UpdateChecker.isNewer(info.latest, UpdateChecker.currentVersion(context)) ->
+                                "发现新版本 ${info.latest}（当前 ${UpdateChecker.currentVersion(context)}）\n${info.notes}"
+                            else -> "已是最新版本 ${UpdateChecker.currentVersion(context)}"
+                        }
+                    }
+                },
+                onOpenRelease = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/Sammuel0662/verbose-octo-fiesta/releases"),
+                            ),
+                        )
+                    }
+                },
                 hudOn = hudOn,
                 hudMessage = hudMessage,
                 onToggleHud = {

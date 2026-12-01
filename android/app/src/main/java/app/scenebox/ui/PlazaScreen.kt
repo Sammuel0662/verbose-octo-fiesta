@@ -36,6 +36,7 @@ fun PlazaScreen(
     onRefresh: () -> Unit,
     onDownload: (PlazaRepo.Item) -> Unit,
     onApply: (PlazaRepo.Item) -> Unit,
+    onCopyPatch: (PlazaRepo.Item) -> Unit,
     onOpenGuide: (String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -155,6 +156,11 @@ fun PlazaScreen(
                                         enabled = canApply && !applying,
                                     ) {
                                         Text(if (applying) "应用中…" else "应用方案", fontSize = 12.sp)
+                                    }
+                                }
+                                if (item.patch.isNotEmpty()) {
+                                    TextButton(onClick = { onCopyPatch(item) }) {
+                                        Text("复制参数", fontSize = 12.sp)
                                     }
                                 } else {
                                     Button(onClick = { onDownload(item) }) {

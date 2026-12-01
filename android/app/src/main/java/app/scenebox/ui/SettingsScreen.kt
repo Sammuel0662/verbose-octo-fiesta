@@ -56,6 +56,10 @@ fun SettingsScreen(
     packMessage: String,
     onExportPack: () -> Unit,
     crashSummary: String,
+    currentVersion: String,
+    updateMessage: String,
+    onCheckUpdate: () -> Unit,
+    onOpenRelease: () -> Unit,
     hudOn: Boolean,
     hudMessage: String,
     onToggleHud: () -> Unit,
@@ -193,6 +197,23 @@ fun SettingsScreen(
             )
             Button(onClick = onOpenApps, modifier = Modifier.fillMaxWidth()) {
                 Text("打开应用列表", fontSize = 13.sp)
+            }
+        }
+
+        SectionCard(title = "更新") {
+            Text("当前版本 $currentVersion", fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onCheckUpdate,
+                    modifier = Modifier.weight(1f),
+                ) { Text("检查更新", fontSize = 12.sp) }
+                Button(
+                    onClick = onOpenRelease,
+                    modifier = Modifier.weight(1f),
+                ) { Text("打开发布页", fontSize = 12.sp) }
+            }
+            if (updateMessage.isNotBlank()) {
+                Text(updateMessage, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
