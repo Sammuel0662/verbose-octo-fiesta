@@ -38,6 +38,7 @@ import app.scenebox.core.CrashLog
 import app.scenebox.core.DiagPack
 import app.scenebox.core.LocalStats
 import app.scenebox.core.SampleSession
+import app.scenebox.core.SamplingOverlay
 import app.scenebox.core.UpdateChecker
 import app.scenebox.hud.HudService
 import app.scenebox.core.DeviceFingerprint
@@ -273,6 +274,10 @@ private fun Root() {
     val autoApplyFirst = remember { activityIntent?.getBooleanExtra("apply_first", false) ?: false }
     var autoApplied by remember { mutableStateOf(false) }
 
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { SamplingOverlay.hide() }
+    }
+
     // 回到前台时重新探测：用户在 Scene 里生成配置后不用手动点检测
     val hostActivity = context as? androidx.activity.ComponentActivity
     androidx.compose.runtime.DisposableEffect(hostActivity) {
@@ -439,6 +444,7 @@ private fun Root() {
                 sampleSummary = "读不到前台应用，无法采样"
                 return@launch
             }
+            val overlayOn = withContext(Dispatchers.Main) { SamplingOverlay.show(context) }
             val ticks = mutableListOf<SampleSession.Tick>()
             var lastFrames = withContext(Dispatchers.IO) { FpsSampler.totalFrames(pkg) }
             repeat(sampleDuration) { i ->
@@ -457,6 +463,11 @@ private fun Root() {
                 )
                 ticks += tick
                 sampleTicks = ticks.toList()
+                if (overlayOn) {
+                    SamplingOverlay.update(
+                        "FPS $fps · ${String.format("%.1f", tick.cpuTemp)}℃ · ${i + 1}/${sampleDuration}s",
+                    )
+                }
             }
             val stats = withContext(Dispatchers.IO) { FpsSampler.frameStats(pkg) }
             val result = SampleSession.summarize(
@@ -490,6 +501,7 @@ private fun Root() {
                 "方案" to "${result.governor} · ${result.maxFreqs}",
             )
             sampling = false
+            SamplingOverlay.hide()
             sampleSummary = "前台 ${pkg.substringAfterLast('.')} · ${sampleDuration}s · 数据来自 gfxinfo 帧统计"
             ActionLog.append(context, "采样", "$pkg 均值${result.avgFps} P1低帧${result.p1Fps} 降频${result.throttleCount}")
             logVersion++
