@@ -479,7 +479,8 @@ private fun Root() {
 
                 collected++
                 val i = collected - 1
-                val frames = withContext(Dispatchers.IO) { FpsSampler.totalFrames(curPkg) }
+                val targetPkg = curPkg ?: selfPkg
+                val frames = withContext(Dispatchers.IO) { FpsSampler.totalFrames(targetPkg) }
                 val fps = if (lastFrames >= 0 && frames >= lastFrames) (frames - lastFrames).toInt() else 0
                 lastFrames = frames
                 val tick = SampleSession.Tick(
@@ -492,7 +493,7 @@ private fun Root() {
                     bigFreqMhz = SampleSession.bigCoreMhz(fpNow),
                 )
                 ticks += tick
-                sampledPkgs[curPkg] = (sampledPkgs[curPkg] ?: 0) + 1
+                sampledPkgs[targetPkg] = (sampledPkgs[targetPkg] ?: 0) + 1
                 sampleTicks = ticks.toList()
                 if (overlayOn) {
                     SamplingOverlay.update(
