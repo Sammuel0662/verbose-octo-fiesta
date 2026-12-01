@@ -2,11 +2,11 @@
 
 配合 Scene 使用的安卓调度工具箱：改参数、看数据、做对比，不替代 Scene，也不碰游戏进程。
 
-**当前版本：0.4.5**
+**当前版本：0.4.8**
 
 ## 下载
 
-**[点击下载 scenebox-0.4.5.apk](https://github.com/Sammuel0662/verbose-octo-fiesta/releases/latest)**
+**[点击下载 scenebox-0.4.8.apk](https://github.com/Sammuel0662/verbose-octo-fiesta/releases/latest)**
 
 需要 root（KernelSU / Magisk），Shizuku 可选。
 

@@ -16,8 +16,8 @@ android {
         applicationId = "app.scenebox"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.4.5"
+        versionCode = 8
+        versionName = "0.4.8"
     }
 
     signingConfigs {
