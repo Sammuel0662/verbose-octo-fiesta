@@ -500,7 +500,7 @@ private fun Root() {
                     )
                 }
             }
-            val pkg = sampledPkgs.maxByOrNull { it.value }?.key ?: curPkg
+            val pkg: String = sampledPkgs.maxByOrNull { it.value }?.key ?: curPkg ?: "unknown"
 
             if (samplingCancelled || ticks.size < 2) {
                 sampling = false
