@@ -130,6 +130,10 @@ fun HomeScreen(
 
             StatusCard(cap)
 
+            if (cap != null && cap.canWriteSysfs && !cap.canReadSceneConfig) {
+                Note("Scene 配置未生成：打开 Scene 应用一次（切个档位即可），再回来检测。导出/导入功能依赖它。")
+            }
+
             SnapshotCard(
                 enabled = cap?.canSnapshotRestore == true,
                 message = snapshotMessage,

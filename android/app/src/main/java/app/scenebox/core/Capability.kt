@@ -97,7 +97,11 @@ object CapabilityProbe {
         // 4) 读 Scene 私有配置（T2 才能；Shizuku 也进不去）
         val scene = channel.execHost("test -r $SCENE_PROFILE && echo Y")
         val canReadScene = scene.yes()
-        evidence += if (canReadScene) "可读 Scene profile.json" else "不可读 Scene 私有配置"
+        evidence += if (canReadScene) {
+            "可读 Scene profile.json"
+        } else {
+            "读不到 Scene profile.json（Scene 重装/清数据后会消失，打开 Scene 一次即可重建）"
+        }
 
         // 5) dumpsys 取帧率（T1 起可用）
         //    坑：无权限时 dumpsys 会把 "Permission Denial: ..." 打到 stdout 且 exit=0，
@@ -126,8 +130,10 @@ object CapabilityProbe {
             evidence += "uid 探测未取到 0，但写入测试通过，按 root 处理"
         }
 
+        // 分层只看"能不能写"，不把 Scene 配置存在性当成 root 的门槛：
+        // Scene 重装/清数据后 profile.json 会消失，此时 root 依然可用。
         val tier = when {
-            canWriteSysfs && canReadScene -> if (moduleRoot.isNotEmpty()) Tier.MODULE else Tier.ROOT
+            canWriteSysfs -> if (moduleRoot.isNotEmpty()) Tier.MODULE else Tier.ROOT
             canReadKernel || canDumpsys -> Tier.SHIZUKU
             else -> Tier.NONE
         }
