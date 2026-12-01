@@ -304,6 +304,10 @@ private fun Root() {
         if (autoDiag && !autoApplied && capability != null) {
             autoApplied = true
             val file = withContext(Dispatchers.IO) {
+                val uid = SuShell.exec("id -u", 20L)
+                ActionLog.append(context, "探测", "su id -u → code=${uid.code} text=[${uid.text().take(40)}]")
+                val w = SuShell.exec("test -w /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq && echo Y", 20L)
+                ActionLog.append(context, "探测", "su test -w → code=${w.code} text=[${w.text().take(40)}]")
                 DiagPack.build(context, fingerprint, CompatCheck.run(fingerprint), listOf("app" to "0.4.5"))
             }
             ActionLog.append(context, "诊断", if (file != null) "已生成 ${file.name}" else "打包失败")
